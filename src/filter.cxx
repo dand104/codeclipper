@@ -4,42 +4,215 @@ import :config;
 
 namespace codeclipper {
 
-    bool globMatch(std::string_view str, std::string_view pattern) {
-        size_t s = 0, p = 0, lastWildcardIdx = std::string_view::npos, sBacktrackIdx = 0;
+    [[nodiscard]] constexpr bool matchBracket(char c, std::string_view pat, size_t& p) noexcept {
+        if (c == '/') return false;
 
-        while (s < str.size()) {
-            if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == str[s])) {
-                ++s; ++p;
-            } else if (p < pattern.size() && pattern[p] == '*') {
-                lastWildcardIdx = p++;
-                sBacktrackIdx = s;
-            } else if (lastWildcardIdx != std::string_view::npos) {
-                p = lastWildcardIdx + 1;
-                s = ++sBacktrackIdx;
-            } else {
-                return false;
+        size_t i = p + 1;
+        if (i >= pat.size()) return false;
+
+        bool negated = false;
+        if (pat[i] == '!' || pat[i] == '^') {
+            negated = true;
+            ++i;
+        }
+
+        bool matched = false;
+        bool first = true;
+
+        while (i < pat.size()) {
+            if (pat[i] == ']' && !first) {
+                p = i + 1;
+                return negated ? !matched : matched;
+            }
+            first = false;
+
+            char startChar = pat[i++];
+            if (startChar == '\\' && i < pat.size()) {
+                startChar = pat[i++];
+            }
+
+            if (i + 1 < pat.size() && pat[i] == '-' && pat[i + 1] != ']') {
+                ++i;
+                char endChar = pat[i++];
+                if (endChar == '\\' && i < pat.size()) {
+                    endChar = pat[i++];
+                }
+                if (startChar <= c && c <= endChar) {
+                    matched = true;
+                }
+            } else if (c == startChar) {
+                matched = true;
             }
         }
-        while (p < pattern.size() && pattern[p] == '*') ++p;
-        return p == pattern.size();
+
+        if (c == '[') {
+            ++p;
+            return true;
+        }
+        return false;
+    }
+
+    export [[nodiscard]] constexpr bool globMatch(std::string_view str, std::string_view pat) noexcept {
+        size_t s = 0;
+        size_t p = 0;
+        size_t starPat = std::string_view::npos;
+        size_t starStr = 0;
+
+        while (s < str.size()) {
+            if (p + 1 < pat.size() && pat[p] == '*' && pat[p + 1] == '*') {
+                while (p < pat.size() && pat[p] == '*') ++p;
+                if (p == pat.size()) return true;
+
+                if (pat[p] == '/') {
+                    ++p;
+                    if (globMatch(str.substr(s), pat.substr(p))) return true;
+                    for (size_t i = s; i < str.size(); ++i) {
+                        if (str[i] == '/' && globMatch(str.substr(i + 1), pat.substr(p))) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                for (size_t i = s; i <= str.size(); ++i) {
+                    if (globMatch(str.substr(i), pat.substr(p))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            if (p < pat.size() && pat[p] == '*') {
+                starPat = p++;
+                starStr = s;
+                continue;
+            }
+
+            if (p < pat.size() && pat[p] == '?' && str[s] != '/') {
+                ++s;
+                ++p;
+                continue;
+            }
+
+            if (p < pat.size() && pat[p] == '[') {
+                if (matchBracket(str[s], pat, p)) {
+                    ++s;
+                    continue;
+                }
+            } else if (p < pat.size() && pat[p] == '\\') {
+                ++p;
+                if (p < pat.size() && pat[p] == str[s]) {
+                    ++s;
+                    ++p;
+                    continue;
+                }
+            } else if (p < pat.size() && pat[p] == str[s]) {
+                ++s;
+                ++p;
+                continue;
+            }
+
+            if (starPat != std::string_view::npos && str[starStr] != '/') {
+                p = starPat + 1;
+                s = ++starStr;
+                continue;
+            }
+
+            return false;
+        }
+
+        while (p < pat.size() && pat[p] == '*') ++p;
+        return p == pat.size();
+    }
+
+    export [[nodiscard]] std::vector<std::string> expandBraces(std::string_view pattern) {
+        size_t openBrace = std::string_view::npos;
+        size_t closeBrace = std::string_view::npos;
+        int depth = 0;
+        bool hasComma = false;
+
+        for (size_t i = 0; i < pattern.size(); ++i) {
+            if (pattern[i] == '\\') {
+                ++i;
+                continue;
+            }
+            if (pattern[i] == '{') {
+                if (depth == 0) openBrace = i;
+                ++depth;
+            } else if (pattern[i] == '}' && depth > 0) {
+                --depth;
+                if (depth == 0) {
+                    closeBrace = i;
+                    break;
+                }
+            } else if (pattern[i] == ',' && depth == 1) {
+                hasComma = true;
+            }
+        }
+
+        if (openBrace == std::string_view::npos || closeBrace == std::string_view::npos || !hasComma) {
+            return {std::string(pattern)};
+        }
+
+        const auto prefix = pattern.substr(0, openBrace);
+        const auto body   = pattern.substr(openBrace + 1, closeBrace - openBrace - 1);
+        const auto suffix = pattern.substr(closeBrace + 1);
+
+        std::vector<std::string> results;
+        size_t partStart = 0;
+        depth = 0;
+
+        for (size_t i = 0; i <= body.size(); ++i) {
+            if (i < body.size() && body[i] == '\\') {
+                ++i;
+                continue;
+            }
+            if (i < body.size()) {
+                if (body[i] == '{') ++depth;
+                else if (body[i] == '}' && depth > 0) --depth;
+            }
+            if (i == body.size() || (body[i] == ',' && depth == 0)) {
+                std::string combined;
+                combined.reserve(prefix.size() + (i - partStart) + suffix.size());
+                combined.append(prefix);
+                combined.append(body.substr(partStart, i - partStart));
+                combined.append(suffix);
+
+                for (auto&& expanded : expandBraces(combined)) {
+                    results.push_back(std::move(expanded));
+                }
+                partStart = i + 1;
+            }
+        }
+        return results;
     }
 
     export class PathFilter {
     public:
         explicit PathFilter(const RuntimeConfig& config) : m_config(config) {
-            m_normalizedOnlyPatterns.reserve(config.onlyPatterns.size());
             for (const auto& pat : config.onlyPatterns) {
-                m_normalizedOnlyPatterns.push_back(normalizePattern(pat));
+                compileRuleInto(pat, m_onlyRules);
             }
-            m_normalizedIgnorePatterns.reserve(config.ignorePatterns.size());
             for (const auto& pat : config.ignorePatterns) {
-                m_normalizedIgnorePatterns.push_back(normalizePattern(pat));
+                compileRuleInto(pat, m_ignoreRules);
             }
         }
 
         void pushDirectory(const fs::path& dir) {
+            if (m_rulesStack.empty()) {
+                m_rootDir = dir;
+            }
+
+            std::string relBase;
+            if (!m_rulesStack.empty() && !m_rootDir.empty()) {
+                std::error_code ec;
+                auto rel = fs::relative(dir, m_rootDir, ec);
+                if (!ec && rel != ".") {
+                    relBase = rel.generic_string();
+                }
+            }
+
             if (m_config.ignoreGitIgnore) {
-                m_rulesStack.emplace_back();
                 return;
             }
             loadGitIgnore(dir);
@@ -60,7 +233,7 @@ namespace codeclipper {
                 return true;
             }
 
-            if (m_config.onlyPatterns.empty()) {
+            if (m_onlyRules.empty()) {
                 for (const auto& part : relativePath) {
                     const std::string s = part.generic_string();
                     if (s.starts_with('.') && s != "." && s != ".." && s != ".gitignore") {
@@ -69,118 +242,231 @@ namespace codeclipper {
                 }
             }
 
-            if (!checkOnlyPatterns(pathStr)) return true;
-            if (checkManualIgnorePatterns(pathStr)) return true;
+            if (!checkOnlyRules(pathStr, isDirectory)) return true;
+            if (evaluateRules(pathStr, isDirectory, m_ignoreRules).value_or(false)) return true;
 
             bool ignored = false;
-            for (const auto& level : m_rulesStack) {
-                for (const auto& rule : level) {
-                    if (matchRule(relativePath, pathStr, isDirectory, rule)) {
-                        ignored = !rule.isNegation;
+            for (const auto& scope : m_rulesStack) {
+                std::string_view scopedPath = pathStr;
+                if (!scope.baseRelPath.empty()) {
+                    if (!scopedPath.starts_with(scope.baseRelPath) ||
+                        scopedPath.size() <= scope.baseRelPath.size() ||
+                        scopedPath[scope.baseRelPath.size()] != '/') {
+                        continue;
                     }
+                    scopedPath.remove_prefix(scope.baseRelPath.size() + 1);
+                }
+
+                if (auto res = evaluateRules(scopedPath, isDirectory, scope.rules)) {
+                    ignored = *res;
                 }
             }
             return ignored;
         }
 
     private:
-        struct IgnoreRule {
+        struct GlobRule {
             std::string pattern;
+            std::vector<std::string> segments;
             bool isNegation{false};
             bool isDirectoryOnly{false};
+            bool isAnchored{false};
+        };
+
+        struct ScopedRules {
+            std::string baseRelPath;
+            std::vector<GlobRule> rules;
         };
 
         const RuntimeConfig& m_config;
-        std::vector<std::string> m_normalizedOnlyPatterns;
-        std::vector<std::string> m_normalizedIgnorePatterns;
-        std::vector<std::vector<IgnoreRule>> m_rulesStack;
+        fs::path m_rootDir;
+        std::vector<GlobRule> m_onlyRules;
+        std::vector<GlobRule> m_ignoreRules;
+        std::vector<ScopedRules> m_rulesStack;
 
-        static std::string normalizePattern(std::string_view rawPattern) {
-            std::string p(rawPattern);
-            std::ranges::replace(p, '\\', '/');
-
-            auto [first, last] = std::ranges::unique(p, [](char a, char b) {
+        [[nodiscard]] static std::string normalizeSlashes(std::string_view raw) {
+            std::string out;
+            out.reserve(raw.size());
+            for (size_t i = 0; i < raw.size(); ++i) {
+                if (raw[i] == '\\' && i + 1 < raw.size()) {
+                    const char next = raw[i + 1];
+                    if (std::string_view("*?[]{}!# ").contains(next)) {
+                        out.push_back('\\');
+                        out.push_back(next);
+                        ++i;
+                        continue;
+                    }
+                    out.push_back('/');
+                } else {
+                    out.push_back(raw[i]);
+                }
+            }
+            auto [first, last] = std::ranges::unique(out, [](char a, char b) {
                 return a == '/' && b == '/';
             });
-            p.erase(first, last);
-
-            if (p.starts_with("./")) {
-                p = p.substr(2);
-            }
-            return p;
+            out.erase(first, last);
+            return out;
         }
 
-        void loadGitIgnore(const fs::path& dir) {
-            std::vector<IgnoreRule> currentRules;
+        static void compileRuleInto(std::string_view rawLine, std::vector<GlobRule>& outRules) {
+            const auto start = rawLine.find_first_not_of(" \t");
+            if (start == std::string_view::npos || rawLine[start] == '#') return;
+            const auto end = rawLine.find_last_not_of(" \t\r\n");
+            std::string_view trimmed = rawLine.substr(start, end - start + 1);
+            if (trimmed.empty()) return;
+
+            bool isNegation = false;
+            if (trimmed.starts_with('!')) {
+                isNegation = true;
+                trimmed.remove_prefix(1);
+            } else if (trimmed.starts_with("\\!") || trimmed.starts_with("\\#")) {
+                trimmed.remove_prefix(1);
+            }
+
+            const std::string normalized = normalizeSlashes(trimmed);
+            for (std::string p : expandBraces(normalized)) {
+                if (p.starts_with("./")) {
+                    p.erase(0, 2);
+                }
+                if (p == "." || p.empty()) {
+                    if (normalized == "." || normalized == "./") {
+                        p = "**";
+                    } else {
+                        continue;
+                    }
+                }
+
+                GlobRule rule;
+                rule.isNegation = isNegation;
+
+                if (p.ends_with('/')) {
+                    rule.isDirectoryOnly = true;
+                    p.pop_back();
+                }
+                if (p.starts_with('/')) {
+                    rule.isAnchored = true;
+                    p.erase(0, 1);
+                }
+                if (p.empty()) continue;
+
+                if (p.contains('/')) {
+                    rule.isAnchored = true;
+                }
+
+                for (const auto part : std::views::split(p, '/')) {
+                    rule.segments.emplace_back(part.begin(), part.end());
+                }
+                rule.pattern = std::move(p);
+                outRules.push_back(std::move(rule));
+            }
+        }
+
+        void loadGitIgnore(const fs::path& dir, std::string relBase) {
+            std::vector<GlobRule> currentRules;
             const auto gitignorePath = dir / ".gitignore";
 
             if (std::ifstream file(gitignorePath); file.is_open()) {
                 std::string line;
                 while (std::getline(file, line)) {
-                    const auto start = line.find_first_not_of(" \t");
-                    if (start == std::string::npos || line[start] == '#') continue;
-                    const auto end = line.find_last_not_of(" \t\r\n");
-                    line = line.substr(start, end - start + 1);
-
-                    if (line.empty()) continue;
-
-                    IgnoreRule rule;
-                    rule.isNegation = (line[0] == '!');
-                    if (rule.isNegation) {
-                        line = line.substr(1);
-                    }
-
-                    rule.isDirectoryOnly = (line.back() == '/');
-                    if (rule.isDirectoryOnly) {
-                        line.pop_back();
-                    }
-
-                    rule.pattern = line;
-                    currentRules.push_back(rule);
+                    compileRuleInto(line, currentRules);
                 }
             }
-            m_rulesStack.push_back(std::move(currentRules));
+            m_rulesStack.push_back({std::move(relBase), std::move(currentRules)});
         }
 
-        [[nodiscard]] bool checkOnlyPatterns(const std::string& pathStr) const {
-            if (m_config.onlyPatterns.empty()) return true;
-            return std::ranges::any_of(m_normalizedOnlyPatterns, [&](const auto& pat) {
-                if (pat == "." || pat == "./") return true;
-                if (globMatch(pathStr, pat)) return true;
-                if (pathStr.starts_with(pat) && (pat.back() == '/' || pathStr[pat.size()] == '/')) return true;
-                if (pat.starts_with(pathStr + "/")) return true;
-                return false;
-            });
-        }
-
-        [[nodiscard]] bool checkManualIgnorePatterns(const std::string& pathStr) const {
-            return std::ranges::any_of(m_normalizedIgnorePatterns, [&](const auto& pat) {
-                if (pat.empty()) return false;
-                if (pat.back() == '/') {
-                    if (pathStr.starts_with(pat)) return true;
-                    std::string folder = pat;
-                    folder.pop_back();
-                    if (pathStr == folder) return true;
-                }
-                return globMatch(pathStr, pat);
-            });
-        }
-
-        [[nodiscard]] static bool matchRule(const fs::path& path, const std::string& pathStr, bool isDirectory, const IgnoreRule& rule) {
+        [[nodiscard]] static bool matchSingleRule(std::string_view relPath, bool isDirectory, const GlobRule& rule) noexcept {
             if (rule.pattern.empty()) return false;
 
-            if (rule.pattern.contains('/')) {
-                std::string p = rule.pattern;
-                if (p.starts_with('/')) p = p.substr(1);
-
-                if (globMatch(pathStr, p)) return true;
-                if (rule.isDirectoryOnly && pathStr.starts_with(p + "/")) return true;
+            if (rule.isAnchored) {
+                if ((!rule.isDirectoryOnly || isDirectory) && globMatch(relPath, rule.pattern)) {
+                    return true;
+                }
+                for (size_t pos = relPath.find('/'); pos != std::string_view::npos; pos = relPath.find('/', pos + 1)) {
+                    if (globMatch(relPath.substr(0, pos), rule.pattern)) {
+                        return true;
+                    }
+                }
                 return false;
             }
 
-            return std::ranges::any_of(path, [&](const auto& part) {
-                return globMatch(part.generic_string(), rule.pattern);
-            });
+            size_t start = 0;
+            while (start < relPath.size()) {
+                const size_t slash = relPath.find('/', start);
+                if (slash == std::string_view::npos) {
+                    if (!rule.isDirectoryOnly || isDirectory) {
+                        return globMatch(relPath.substr(start), rule.pattern);
+                    }
+                    return false;
+                }
+                if (globMatch(relPath.substr(start, slash - start), rule.pattern)) {
+                    return true;
+                }
+                start = slash + 1;
+            }
+            return false;
+        }
+
+        [[nodiscard]] static std::optional<bool> evaluateRules(
+            std::string_view relPath,
+            bool isDirectory,
+            const std::vector<GlobRule>& rules) noexcept
+        {
+            std::optional<bool> matched;
+            for (const auto& rule : rules) {
+                if (matchSingleRule(relPath, isDirectory, rule)) {
+                    matched = !rule.isNegation;
+                }
+            }
+            return matched;
+        }
+
+        [[nodiscard]] bool canTraverseDirectory(std::string_view dirPath) const noexcept {
+            for (const auto& rule : m_onlyRules) {
+                if (rule.isNegation) continue;
+                if (!rule.isAnchored) return true;
+
+                size_t segIdx = 0;
+                size_t start = 0;
+                bool prefixMatches = true;
+
+                while (start < dirPath.size() && segIdx < rule.segments.size()) {
+                    const auto& patSeg = rule.segments[segIdx];
+                    if (patSeg.contains("**")) {
+                        return true;
+                    }
+
+                    const size_t slash = dirPath.find('/', start);
+                    const auto dirSeg = (slash == std::string_view::npos)
+                        ? dirPath.substr(start)
+                        : dirPath.substr(start, slash - start);
+
+                    if (!globMatch(dirSeg, patSeg)) {
+                        prefixMatches = false;
+                        break;
+                    }
+
+                    ++segIdx;
+                    if (slash == std::string_view::npos) break;
+                    start = slash + 1;
+                }
+
+                if (prefixMatches && segIdx <= rule.segments.size()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        [[nodiscard]] bool checkOnlyRules(std::string_view pathStr, bool isDirectory) const noexcept {
+            if (m_onlyRules.empty()) return true;
+
+            if (evaluateRules(pathStr, isDirectory, m_onlyRules).value_or(false)) {
+                return true;
+            }
+            if (isDirectory) {
+                return canTraverseDirectory(pathStr);
+            }
+            return false;
         }
     };
 }
