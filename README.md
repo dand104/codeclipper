@@ -12,7 +12,7 @@
 
 ## Prerequisites
 
-*   **CMake**: 3.20 or higher.
+*   **CMake**: 4.5 or higher.
 *   **C++ Compiler**: Supporting C++20 (GCC 10+, Clang 11+, or MSVC 19.29+).
 *   **Git**: Required for fetching dependencies during build.
 
@@ -21,7 +21,7 @@
 To build release version from source follow commands:
 
 ```bash
-cmake . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
+cmake . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build
 ```
 
@@ -41,7 +41,7 @@ cmake --build build_debug
 
 ### Running Tests
 
-If `BUILD_TESTS` is enabled (it is `ON` by default):
+If `BUILD_TESTING` is enabled (it is `ON` by default):
 
 ```bash
 cd build
