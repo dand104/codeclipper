@@ -10,17 +10,17 @@ int main(int argc, char** argv) {
         return parser.exitCode();
     }
 
-    const auto config = parser.config();
+    const auto& config = parser.config();
 
     if (config.runMcpServer) {
-        codeclipper::McpServer server;
+        codeclipper::McpServer server(config.rootPath);
         server.run(std::cin, std::cout);
         return 0;
     }
 
-    codeclipper::ContextEngine engine(config, std::cout);
+    codeclipper::ContextEngine engine(config, std::cout, std::cerr);
     if (auto res = engine.run(); !res) {
-        std::println(std::cerr, "Execution failed with code: {}", static_cast<int>(res.error()));
+        std::println(std::cerr, "Error: {}", codeclipper::toString(res.error()));
         return 1;
     }
 

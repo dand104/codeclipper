@@ -15,7 +15,9 @@ namespace codeclipper {
 
             app.add_flag("-m,--mcp", m_config.runMcpServer, "Run as MCP Server");
 
-            std::string pathStr = fs::current_path().string();
+            std::error_code ec;
+            const auto cwd = fs::current_path(ec);
+            std::string pathStr = ec ? "." : cwd.string();
             app.add_option("path", pathStr, "Path to root directory");
 
             app.add_option("-i,--ignore", m_config.ignorePatterns, "Ignore patterns (glob)");
@@ -38,7 +40,7 @@ namespace codeclipper {
             }
         }
 
-        [[nodiscard]] RuntimeConfig config() const noexcept { return m_config; }
+        [[nodiscard]] const RuntimeConfig& config() const noexcept { return m_config; }
         [[nodiscard]] bool shouldExit() const noexcept { return m_shouldExit; }
         [[nodiscard]] int exitCode() const noexcept { return m_exitCode; }
 
