@@ -4,8 +4,8 @@ import :config;
 
 namespace codeclipper {
 
-    [[nodiscard]] constexpr size_t findClosingBracket(std::string_view pat, size_t openPos) noexcept {
-        size_t i = openPos + 1;
+    [[nodiscard]] constexpr std::size_t findClosingBracket(std::string_view pat, std::size_t openPos) noexcept {
+        std::size_t i = openPos + 1;
         if (i < pat.size() && (pat[i] == '!' || pat[i] == '^')) {
             ++i;
         }
@@ -27,13 +27,13 @@ namespace codeclipper {
     [[nodiscard]] constexpr bool matchBracketClass(
         char c,
         std::string_view pat,
-        size_t contentStart,
-        size_t contentEnd) noexcept
+        std::size_t contentStart,
+        std::size_t contentEnd) noexcept
     {
         if (c == '/') return false;
 
         const auto uc = static_cast<unsigned char>(c);
-        size_t i = contentStart;
+        std::size_t i = contentStart;
         bool negated = false;
         if (i < contentEnd && (pat[i] == '!' || pat[i] == '^')) {
             negated = true;
@@ -65,8 +65,8 @@ namespace codeclipper {
     }
 
     export [[nodiscard]] constexpr bool globMatch(std::string_view str, std::string_view pat) {
-        const size_t n = str.size();
-        constexpr size_t kStackCap = 512;
+        const std::size_t n = str.size();
+        constexpr std::size_t kStackCap = 512;
         std::array<std::uint8_t, kStackCap> stackBuf{};
         std::vector<std::uint8_t> heapBuf;
 
@@ -79,7 +79,7 @@ namespace codeclipper {
         }
         dp[0] = 1;
 
-        size_t p = 0;
+        std::size_t p = 0;
         while (p < pat.size()) {
             if (p + 1 < pat.size() && pat[p] == '*' && pat[p + 1] == '*') {
                 const bool atSegmentStart = (p == 0 || pat[p - 1] == '/');
@@ -88,7 +88,7 @@ namespace codeclipper {
                 if (atSegmentStart && p < pat.size() && pat[p] == '/') {
                     ++p;
                     bool active = false;
-                    for (size_t s = 0; s <= n; ++s) {
+                    for (std::size_t s = 0; s <= n; ++s) {
                         if (dp[s] != 0) active = true;
                         if (active && (s == 0 || str[s - 1] == '/')) {
                             dp[s] = 1;
@@ -96,7 +96,7 @@ namespace codeclipper {
                     }
                 } else {
                     bool active = false;
-                    for (size_t s = 0; s <= n; ++s) {
+                    for (std::size_t s = 0; s <= n; ++s) {
                         if (dp[s] != 0) active = true;
                         if (active) dp[s] = 1;
                     }
@@ -107,7 +107,7 @@ namespace codeclipper {
             if (pat[p] == '*') {
                 ++p;
                 bool active = false;
-                for (size_t s = 0; s <= n; ++s) {
+                for (std::size_t s = 0; s <= n; ++s) {
                     if (s > 0 && str[s - 1] == '/') {
                         active = false;
                     }
@@ -122,7 +122,7 @@ namespace codeclipper {
             if (pat[p] == '?') {
                 ++p;
                 bool any = false;
-                for (size_t s = n; s > 0; --s) {
+                for (std::size_t s = n; s > 0; --s) {
                     const bool ok = (dp[s - 1] != 0) && str[s - 1] != '/';
                     dp[s] = static_cast<std::uint8_t>(ok);
                     any = any || ok;
@@ -133,12 +133,12 @@ namespace codeclipper {
             }
 
             if (pat[p] == '[') {
-                const size_t closePos = findClosingBracket(pat, p);
+                const std::size_t closePos = findClosingBracket(pat, p);
                 if (closePos != std::string_view::npos) {
-                    const size_t contentStart = p + 1;
+                    const std::size_t contentStart = p + 1;
                     p = closePos + 1;
                     bool any = false;
-                    for (size_t s = n; s > 0; --s) {
+                    for (std::size_t s = n; s > 0; --s) {
                         const bool ok = (dp[s - 1] != 0) &&
                             matchBracketClass(str[s - 1], pat, contentStart, closePos);
                         dp[s] = static_cast<std::uint8_t>(ok);
@@ -157,7 +157,7 @@ namespace codeclipper {
             }
 
             bool any = false;
-            for (size_t s = n; s > 0; --s) {
+            for (std::size_t s = n; s > 0; --s) {
                 const bool ok = (dp[s - 1] != 0) && str[s - 1] == literal;
                 dp[s] = static_cast<std::uint8_t>(ok);
                 any = any || ok;
@@ -169,14 +169,14 @@ namespace codeclipper {
         return dp[n] != 0;
     }
 
-    constexpr size_t kMaxBraceDepth = 16;
-    constexpr size_t kMaxBraceExpansions = 1024;
+    constexpr std::size_t kMaxBraceDepth = 16;
+    constexpr std::size_t kMaxBraceExpansions = 1024;
 
     void expandBracesImpl(
         std::string_view pattern,
-        size_t recursionDepth,
+        std::size_t recursionDepth,
         std::vector<std::string>& out,
-        size_t maxResults)
+        std::size_t maxResults)
     {
         if (out.size() >= maxResults) {
             return;
@@ -186,12 +186,12 @@ namespace codeclipper {
             return;
         }
 
-        size_t openBrace = std::string_view::npos;
-        size_t closeBrace = std::string_view::npos;
+        std::size_t openBrace = std::string_view::npos;
+        std::size_t closeBrace = std::string_view::npos;
         int depth = 0;
         bool hasComma = false;
 
-        for (size_t i = 0; i < pattern.size(); ++i) {
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
             if (pattern[i] == '\\' && i + 1 < pattern.size()) {
                 ++i;
                 continue;
@@ -219,10 +219,10 @@ namespace codeclipper {
         const auto body   = pattern.substr(openBrace + 1, closeBrace - openBrace - 1);
         const auto suffix = pattern.substr(closeBrace + 1);
 
-        size_t partStart = 0;
+        std::size_t partStart = 0;
         depth = 0;
 
-        for (size_t i = 0; i <= body.size(); ++i) {
+        for (std::size_t i = 0; i <= body.size(); ++i) {
             if (i + 1 < body.size() && body[i] == '\\') {
                 ++i;
                 continue;
@@ -364,7 +364,7 @@ namespace codeclipper {
         {
             std::string out;
             out.reserve(raw.size());
-            for (size_t i = 0; i < raw.size(); ++i) {
+            for (std::size_t i = 0; i < raw.size(); ++i) {
                 if (raw[i] == '\\') {
                     if (treatBackslashAsSeparator) {
                         out.push_back('/');
@@ -477,7 +477,7 @@ namespace codeclipper {
                     return true;
                 }
                 if (matchDescendants) {
-                    for (size_t pos = relPath.find('/'); pos != std::string_view::npos; pos = relPath.find('/', pos + 1)) {
+                    for (std::size_t pos = relPath.find('/'); pos != std::string_view::npos; pos = relPath.find('/', pos + 1)) {
                         if (globMatch(relPath.substr(0, pos), rule.pattern)) {
                             return true;
                         }
@@ -487,16 +487,16 @@ namespace codeclipper {
             }
 
             if (!matchDescendants) {
-                const size_t lastSlash = relPath.rfind('/');
+                const std::size_t lastSlash = relPath.rfind('/');
                 const auto baseName = (lastSlash == std::string_view::npos)
                     ? relPath
                     : relPath.substr(lastSlash + 1);
                 return (!rule.isDirectoryOnly || isDirectory) && globMatch(baseName, rule.pattern);
             }
 
-            size_t start = 0;
+            std::size_t start = 0;
             while (start < relPath.size()) {
-                const size_t slash = relPath.find('/', start);
+                const std::size_t slash = relPath.find('/', start);
                 if (slash == std::string_view::npos) {
                     if (!rule.isDirectoryOnly || isDirectory) {
                         return globMatch(relPath.substr(start), rule.pattern);
@@ -543,8 +543,8 @@ namespace codeclipper {
                 if (rule.isNegation) continue;
                 if (!rule.isAnchored) return true;
 
-                size_t segIdx = 0;
-                size_t start = 0;
+                std::size_t segIdx = 0;
+                std::size_t start = 0;
                 bool prefixMatches = true;
                 bool consumedAllDir = false;
 
@@ -554,7 +554,7 @@ namespace codeclipper {
                         return true;
                     }
 
-                    const size_t slash = dirPath.find('/', start);
+                    const std::size_t slash = dirPath.find('/', start);
                     const auto dirSeg = (slash == std::string_view::npos)
                         ? dirPath.substr(start)
                         : dirPath.substr(start, slash - start);

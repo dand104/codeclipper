@@ -150,7 +150,7 @@ namespace codeclipper {
         };
 
         static constexpr std::streamoff kMaxFileSize = 50 * 1024 * 1024;
-        static constexpr size_t kBinaryProbeSize = 4096;
+        static constexpr std::size_t kBinaryProbeSize = 4096;
 
         RuntimeConfig m_config;
         std::ostream& m_out;
@@ -198,8 +198,8 @@ namespace codeclipper {
         }
 
         [[nodiscard]] static std::string makeCodeFence(std::string_view content) {
-            size_t maxRun = 0;
-            size_t currentRun = 0;
+            std::size_t maxRun = 0;
+            std::size_t currentRun = 0;
             for (char c : content) {
                 if (c == '`') {
                     ++currentRun;
@@ -210,11 +210,11 @@ namespace codeclipper {
                     currentRun = 0;
                 }
             }
-            return std::string(std::max<size_t>(3, maxRun + 1), '`');
+            return std::string(std::max<std::size_t>(3, maxRun + 1), '`');
         }
 
         [[nodiscard]] static bool isBinary(std::string_view content) noexcept {
-            const size_t checkLen = std::min(content.size(), kBinaryProbeSize);
+            const std::size_t checkLen = std::min(content.size(), kBinaryProbeSize);
             return content.substr(0, checkLen).find('\0') != std::string_view::npos;
         }
 
@@ -236,7 +236,7 @@ namespace codeclipper {
             }
 
             std::array<char, kBinaryProbeSize> probe{};
-            const auto probeLen = static_cast<size_t>(
+            const auto probeLen = static_cast<std::size_t>(
                 std::min<std::streamoff>(size, static_cast<std::streamoff>(kBinaryProbeSize)));
 
             file.seekg(0, std::ios::beg);
@@ -248,12 +248,12 @@ namespace codeclipper {
             }
 
             std::string buffer;
-            buffer.reserve(static_cast<size_t>(size));
+            buffer.reserve(static_cast<std::size_t>(size));
             buffer.append(probe.data(), probeLen);
 
             const auto remaining = size - static_cast<std::streamoff>(probeLen);
             if (remaining > 0) {
-                buffer.resize(static_cast<size_t>(size));
+                buffer.resize(static_cast<std::size_t>(size));
                 if (!file.read(buffer.data() + probeLen, static_cast<std::streamsize>(remaining))) {
                     return std::unexpected(ReadError::ReadFailed);
                 }
